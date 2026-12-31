@@ -909,9 +909,13 @@ public class DatabaseCheckpointAgent implements DatabaseCheckpointStatus, QuietC
 
                         circuitBreaker.statefulThrowExceptionIfTrippedNoThrottle();
 
-                        // Flush dirty pages and filesystem metadata to disk
-                        if (!isIncrementalBackup && ff.sync() != 0) {
-                            throw CairoException.critical(ff.errno()).put("Could not sync");
+                        // Flush dirty pages and filesystem metadata to disk. On Linux this is syncfs(2) on
+                        // the filesystems holding the database root (including IN VOLUME volumes) and the
+                        // checkpoint root, rather than host-wide sync(2): it does not wait on unrelated
+                        // filesystems, and writeback errors are reported instead of silently dropped.
+                        if (!isIncrementalBackup) {
+                            syncRestoredState(ff, path.of(configuration.getDbRoot()), true);
+                            syncRestoredState(ff, path.of(checkpointRoot), false);
                         }
                         LOG.info().$("checkpoint created").$();
                     }
